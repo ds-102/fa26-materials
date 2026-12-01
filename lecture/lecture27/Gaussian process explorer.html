@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gaussian process explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Libre+Caslon+Text:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm lecture instrument; clinical, precise, quiet until the data moves.
+   IDEA: a figure plate from a statistics textbook that you can push on.
+   PICTURE: the GP plot itself, large, with mean, credible band, samples, observations.
+   COLOUR and TYPE: white ground, ink, one deep teal for the process, one orange for the probe; Caslon title, Inter body.
+   LAYOUT: plot dominates left, ruled control column right; stacks below 900px. */
+:root{color-scheme:light;--bg:#ffffff;--panel:#f6f8f9;--ink:#14161a;--muted:#5b6470;--rule:#e1e5e8;--teal:#0b5d63;--band:rgba(11,93,99,.15);--sample:#b9c0c7;--accent:#c2410c;--pt:#14161a;--ring:#ffffff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0d1416;--panel:#121c1f;--ink:#e6edef;--muted:#93a3a8;--rule:#24343a;--teal:#5cc4c9;--band:rgba(92,196,201,.17);--sample:#4c5d64;--accent:#ff8a4c;--pt:#e6edef;--ring:#0d1416}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0d1416;--panel:#121c1f;--ink:#e6edef;--muted:#93a3a8;--rule:#24343a;--teal:#5cc4c9;--band:rgba(92,196,201,.17);--sample:#4c5d64;--accent:#ff8a4c;--pt:#e6edef;--ring:#0d1416}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(3vw,16px) 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 22px}
+h1{font:400 clamp(26px,3vw,38px)/1.05 "Libre Caslon Text",Georgia,serif;margin:0;text-wrap:balance}
+header p{margin:0;color:var(--muted);font-size:14px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding:10px max(3vw,16px) 28px;align-items:start}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:2px 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{display:inline-block;width:22px;height:0;border-top:2px solid}
+.fig{position:relative;height:clamp(360px,64vh,680px);border:1px solid var(--rule);border-radius:6px;touch-action:none}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.readout{min-height:24px;margin-top:8px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.readout b{color:var(--ink);font-weight:600}
+#tip,#menu{position:absolute;z-index:3;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.14);font-size:13px;padding:7px 10px;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums;display:none}
+#menu{pointer-events:auto;padding:6px}
+#menu .mh{color:var(--muted);padding:2px 6px 6px}
+#menu button{width:100%;min-height:36px}
+aside{display:grid;gap:12px}
+details.box{border:1px solid var(--rule);border-radius:6px;padding:0 12px;background:var(--panel)}
+details.box[open]{padding-bottom:12px}
+summary{font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
+details[open]>summary::before{transform:rotate(45deg)}
+@media(prefers-reduced-motion:reduce){summary::before{transition:none}}
+select,button,input[type=number]{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:5px;min-height:38px;padding:4px 10px}
+select{width:100%}
+button{cursor:pointer;font-weight:500}
+button:hover:not(:disabled){border-color:var(--teal)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--teal);color:var(--bg);border-color:var(--teal)}
+button.go{background:var(--accent);color:#fff;border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.prm{margin-top:8px}
+.prm label{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.prm output{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--teal);margin:2px 0;height:22px}
+.f{font-size:13px;margin-top:8px;color:var(--ink);font-family:"Libre Caslon Text",Georgia,serif;line-height:1.45}
+.note{font-size:12.5px;color:var(--muted);margin-top:6px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.row>button{flex:1}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:8px}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+#evalPanel{display:none;margin-top:6px;border-top:1px solid var(--rule);padding-top:6px}
+#evalPanel.on{display:block}
+#evalPanel input[type=range]{accent-color:var(--accent)}
+.count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gaussian process explorer</h1>
+  <p>Choose a prior, draw samples, then evaluate f (and f′) to watch the posterior update.</p>
+</header>
+<div class="wrap">
+  <main>
+    <div class="legend" id="legend">
+      <span><i class="sw" style="border-color:var(--teal);border-top-width:2.5px"></i>posterior mean μ(x)</span>
+      <span><i class="sw" style="border-top:10px solid var(--band)"></i><span id="lgBand">90% credible interval</span></span>
+      <span><i class="sw" style="border-color:var(--sample)"></i>sample paths</span>
+      <span><i style="width:10px;height:10px;border-radius:50%;background:var(--pt);display:inline-block"></i>evaluations</span>
+    </div>
+    <div class="fig" id="fig">
+      <canvas id="cv" aria-label="Gaussian process plot"></canvas>
+      <div id="tip"></div>
+      <div id="menu"><div class="mh" id="menuH"></div><button id="menuDel" type="button">Delete evaluation</button></div>
+    </div>
+    <div class="readout" id="readout"></div>
+  </main>
+  <aside>
+    <details class="box"><summary>Mean function μ(x)</summary>
+      <select id="meanSel" aria-label="Mean function family">
+        <option value="constant">Constant</option>
+        <option value="linear">Linear in x</option>
+        <option value="quadratic">Quadratic in x</option>
+        <option value="sine">Sine</option>
+        <option value="sigmoid">Sigmoid</option>
+      </select>
+      <div class="f" id="meanF"></div>
+      <div id="meanP"></div>
+    </details>
+    <details class="box"><summary>Covariance k(x, x′) = h(‖x − x′‖)</summary>
+      <select id="kernSel" aria-label="Covariance function">
+        <option value="exp">Exponential</option>
+        <option value="matern">Matérn (shape ν)</option>
+        <option value="se">Squared exponential</option>
+      </select>
+      <div class="f" id="kernF"></div>
+      <div id="kernP"></div>
+      <div class="note" id="kernNote"></div>
+    </details>
+    <details class="box"><summary>Display &amp; samples</summary>
+      <div class="prm"><label for="pSl">Credible level p <output id="pOut">90%</output></label>
+        <input type="range" id="pSl" min="50" max="99" step="1" value="90"></div>
+      <label class="chk"><input type="checkbox" id="lockY" checked> Lock y-axis range</label>
+      <div class="row">
+        <label for="nS" class="count">Samples</label>
+        <input type="number" id="nS" min="1" max="10" value="3" style="width:64px">
+        <button id="drawS" type="button">Draw samples</button>
+        <button id="clrS" type="button" title="Remove sample paths">Clear</button>
+      </div>
+    </details>
+    <details class="box"><summary>Observations</summary>
+      <div class="row">
+        <button id="evalBtn" type="button" aria-pressed="false">Evaluate</button>
+        <button id="clrAll" type="button">Clear all evaluations</button>
+      </div>
+      <div id="evalPanel">
+        <div class="prm"><label for="xSl">Evaluation location x <output id="xOut">0.00</output></label>
+          <input type="range" id="xSl" min="-5" max="5" step="0.01" value="0"></div>
+        <label class="chk"><input type="checkbox" id="wantD"> also evaluate f′(x)</label>
+        <div class="row"><button id="doEval" class="go" type="button">Evaluate f here</button></div>
+        <div class="note">Or hover the plot to move x and click to evaluate. Esc leaves evaluate mode.</div>
+      </div>
+      <div class="note"><span class="count" id="count">0 / 50 evaluations</span> · drag a point to change its value; select it to drag its tangent ends; right-click to delete.</div>
+    </details>
+  </aside>
+</div>
+<script>
+{
+//MATH-START
+const X0=-5,X1=5,G=241,DX=(X1-X0)/(G-1),MAXN=50,TW=0.35;
+const XS=Float64Array.from({length:G},(_,i)=>X0+i*DX);
+function lgamma(x){if(x<0.5)return Math.log(Math.PI/Math.abs(Math.sin(Math.PI*x)))-lgamma(1-x);x-=1;const c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];let a=c[0];const t=x+7.5;for(let i=1;i<9;i++)a+=c[i]/(x+i);return 0.5*Math.log(2*Math.PI)+(x+0.5)*Math.log(t)-t+Math.log(a)}
+// log( z^p K_mu(z) ), z>0, via K_mu(z)=∫_0^∞ exp(-z cosh t) cosh(mu t) dt (trapezoid, log-stable)
+function logZK(p,mu,z){mu=Math.abs(mu);const h=Math.min(0.1,0.5/Math.sqrt(z));let mx=-Infinity,s=0,prev=Infinity;
+  for(let i=0;i<20000;i++){const t=i*h,mt=mu*t;const L=-z*Math.cosh(t)+(mt+Math.log1p(Math.exp(-2*mt))-Math.LN2);const w=i?1:0.5;
+    if(L>mx){s=s*Math.exp(mx-L)+w;mx=L}else s+=w*Math.exp(L-mx);
+    if(i>2&&L<mx-40&&L<prev)break;prev=L}
+  return p*Math.log(z)+mx+Math.log(h*s)}
+function makeKernel(kt,P){const s2=P.sf*P.sf,l=P.ell,sn2=P.sn*P.sn;
+  let nu=kt==='matern'?P.nu:kt==='exp'?0.5:Infinity;
+  const K={s2,sn2,nu,diff:nu>1.0001};
+  if(kt==='se'){K.f=r=>{const h=s2*Math.exp(-r*r/(2*l*l));return{h,k1:-h/(l*l),k2:h*(r*r/(l*l*l*l)-1/(l*l))}};return K}
+  if(Math.abs(nu-0.5)<1e-9){K.f=r=>({h:s2*Math.exp(-r/l),k1:0,k2:0});return K}
+  if(Math.abs(nu-1.5)<1e-9){const a=Math.sqrt(3)/l;K.f=r=>{const u=a*r,e=Math.exp(-u);return{h:s2*(1+u)*e,k1:-s2*a*a*e,k2:-s2*a*a*e*(1-u)}};return K}
+  if(Math.abs(nu-2.5)<1e-9){const a=Math.sqrt(5)/l;K.f=r=>{const u=a*r,e=Math.exp(-u);return{h:s2*(1+u+u*u/3)*e,k1:-s2*a*a*e*(1+u)/3,k2:-s2*a*a*e*(1+u-u*u)/3}};return K}
+  const a=Math.sqrt(2*nu)/l,lc=(1-nu)*Math.LN2-lgamma(nu),lim=K.diff?-s2*nu/((nu-1)*l*l):0;
+  K.f=(r,d)=>{if(r<1e-12)return{h:s2,k1:lim,k2:lim};const z=a*r,g=Math.exp(lc+logZK(nu,nu,z)),h=s2*g;
+    if(!d||!K.diff)return{h,k1:0,k2:0};const q=Math.exp(lc+logZK(nu-1,nu-1,z));return{h,k1:-s2*a*a*q,k2:s2*a*a*(g-(2*nu-1)*q)}};
+  return K}
+function kcov(K,xa,ta,xb,tb){const d=xa-xb,k=K.f(Math.abs(d),ta|tb);if(!ta&&!tb)return k.h;if(!ta)return -k.k1*d;if(!tb)return k.k1*d;return -k.k2}
+function chol(A,n){const L=new Float64Array(n*n);for(let j=0;j<n;j++){let s=A[j*n+j];for(let k=0;k<j;k++)s-=L[j*n+k]*L[j*n+k];if(!(s>0))return null;const d=Math.sqrt(s);L[j*n+j]=d;
+  for(let i=j+1;i<n;i++){let t=A[i*n+j];for(let k=0;k<j;k++)t-=L[i*n+k]*L[j*n+k];L[i*n+j]=t/d}}return L}
+function cholJ(A,n,base){for(let j=base;j<1;j*=10){const B=Float64Array.from(A);for(let i=0;i<n;i++)B[i*n+i]+=j;const L=chol(B,n);if(L)return L}return null}
+function solveL(L,n,b){const x=new Float64Array(n);for(let i=0;i<n;i++){let s=b[i];for(let k=0;k<i;k++)s-=L[i*n+k]*x[k];x[i]=s/L[i*n+i]}return x}
+function solveLT(L,n,b){const x=new Float64Array(n);for(let i=n-1;i>=0;i--){let s=b[i];for(let k=i+1;k<n;k++)s-=L[k*n+i]*x[k];x[i]=s/L[i*n+i]}return x}
+function invNorm(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];
+  if(p<0.02425){const q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+  if(p>0.97575)return -invNorm(1-p);const q=p-0.5,r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
+function randn(){let u=0;while(!u)u=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*Math.random())}
+//MATH-END
+const $=id=>document.getElementById(id);
+const fx=v=>(Math.abs(v)<5e-3?0:v).toFixed(2);
+const sg=v=>(v<0?' − ':' + ')+fx(Math.abs(v));
+const MEANS={
+  constant:{p:[['c','c',-3,3,.05,0]],f:(x,P)=>P.c,d:()=>0,t:P=>`μ(x) = ${fx(P.c)}`},
+  linear:{p:[['a','intercept a',-3,3,.05,0],['b','slope b',-1,1,.01,.3]],f:(x,P)=>P.a+P.b*x,d:(x,P)=>P.b,t:P=>`μ(x) = ${fx(P.a)}${sg(P.b)}x`},
+  quadratic:{p:[['a','a',-3,3,.05,-1],['b','b',-1,1,.01,0],['c','c',-.5,.5,.01,.1]],f:(x,P)=>P.a+P.b*x+P.c*x*x,d:(x,P)=>P.b+2*P.c*x,t:P=>`μ(x) = ${fx(P.a)}${sg(P.b)}x${sg(P.c)}x²`},
+  sine:{p:[['A','amplitude A',0,3,.05,1],['w','frequency ω',.1,3,.05,1],['ph','phase φ',-3.14,3.14,.02,0],['c','offset c',-3,3,.05,0]],f:(x,P)=>P.A*Math.sin(P.w*x+P.ph)+P.c,d:(x,P)=>P.A*P.w*Math.cos(P.w*x+P.ph),t:P=>`μ(x) = ${fx(P.A)} sin(${fx(P.w)}x${sg(P.ph)})${sg(P.c)}`},
+  sigmoid:{p:[['L','height L',-4,4,.05,2],['k','steepness k',.1,5,.05,1.5],['x0','midpoint x₀',-5,5,.05,0],['c','offset c',-3,3,.05,-1]],f:(x,P)=>P.L/(1+Math.exp(-P.k*(x-P.x0)))+P.c,d:(x,P)=>{const s=1/(1+Math.exp(-P.k*(x-P.x0)));return P.L*P.k*s*(1-s)},t:P=>`μ(x) = ${fx(P.L)} / (1 + e<sup>−${fx(P.k)}(x${sg(-P.x0)})</sup>)${sg(P.c)}`}
+};
+const KDEF={ell:['ell','length scale ℓ',.1,5,.05,1],sf:['sf','signal σ_f',.1,3,.05,1],sn:['sn','noise σ_n',0,1,.01,.05],nu:['nu','shape ν',.1,10,.1,2.5]};
+const KERNS={
+  exp:{p:['ell','sf','sn'],t:P=>`h(r) = ${fx(P.sf)}² exp(−r / ${fx(P.ell)})`},
+  matern:{p:['nu','ell','sf','sn'],t:P=>`h(r) = σ<sub>f</sub>² · 2<sup>1−ν</sup>/Γ(ν) · (√(2ν) r/ℓ)<sup>ν</sup> K<sub>ν</sub>(√(2ν) r/ℓ), &nbsp;ν = ${(+P.nu).toFixed(1)}`},
+  se:{p:['ell','sf','sn'],t:P=>`h(r) = ${fx(P.sf)}² exp(−r² / (2 · ${fx(P.ell)}²))`}
+};
+const init=defs=>Object.fromEntries(defs.map(d=>[d[0],d[5]]));
+const S={fam:'constant',MP:{},kt:'matern',KP:{},p:.9,obs:[],samples:[],evalMode:false,cx:0,wantD:false,sel:-1,lock:true,yrSet:false,yr:[-3,3],drag:null,hover:-1};
+for(const k in MEANS)S.MP[k]=init(MEANS[k].p);
+for(const k in KERNS)S.KP[k]=init(KERNS[k].p.map(n=>KDEF[n]));
+let C={};
+const mu=x=>MEANS[S.fam].f(x,S.MP[S.fam]), dmu=x=>MEANS[S.fam].d(x,S.MP[S.fam]);
+const zq=()=>invNorm(0.5+S.p/2);
+
+function rebuild(){S.keep=false;
+  const K=makeKernel(S.kt,S.KP[S.kt]);const rows=[];
+  S.obs.forEach((o,i)=>{rows.push({x:o.x,t:0,o:i});if(o.hasD&&K.diff)rows.push({x:o.x,t:1,o:i})});
+  const M=rows.length;C={K,rows,M};
+  if(M){const A=new Float64Array(M*M);
+    for(let i=0;i<M;i++)for(let j=0;j<=i;j++){const v=kcov(K,rows[i].x,rows[i].t,rows[j].x,rows[j].t);A[i*M+j]=A[j*M+i]=v}
+    for(let i=0;i<M;i++)A[i*M+i]+=K.sn2;
+    C.L=cholJ(A,M,1e-9*K.s2);
+    const Kog=new Float64Array(G*M),V=new Float64Array(G*M);
+    for(let g=0;g<G;g++){const kv=new Float64Array(M);for(let j=0;j<M;j++)kv[j]=kcov(K,XS[g],0,rows[j].x,rows[j].t);Kog.set(kv,g*M);V.set(solveL(C.L,M,kv),g*M)}
+    C.Kog=Kog;C.V=V}
+  C.sd=new Float64Array(G);
+  for(let g=0;g<G;g++){let v=K.s2;for(let j=0;j<M;j++)v-=C.V[g*M+j]**2;C.sd[g]=Math.sqrt(Math.max(v,0))}
+  refit()}
+function refit(){const {rows,M}=C;C.mean=new Float64Array(G);
+  if(M){const r=new Float64Array(M);rows.forEach((w,j)=>{const o=S.obs[w.o];r[j]=w.t?o.dy-dmu(o.x):o.y-mu(o.x)});C.alpha=solveLT(C.L,M,solveL(C.L,M,r))}
+  for(let g=0;g<G;g++){let m=mu(XS[g]);for(let j=0;j<M;j++)m+=C.Kog[g*M+j]*C.alpha[j];C.mean[g]=m}}
+function post(x){const {K,rows,M}=C,cs=K.diff?[0,1]:[0],W=[],m=[];
+  for(const t of cs){const kv=new Float64Array(M);for(let j=0;j<M;j++)kv[j]=kcov(K,x,t,rows[j].x,rows[j].t);
+    let mm=t?dmu(x):mu(x);for(let j=0;j<M;j++)mm+=kv[j]*C.alpha[j];m.push(mm);W.push(M?solveL(C.L,M,kv):kv)}
+  const dot=(a,b)=>{let s=0;for(let j=0;j<M;j++)s+=a[j]*b[j];return s};
+  const res={m:m[0],v:Math.max(K.s2-dot(W[0],W[0]),0)};
+  if(K.diff){res.md=m[1];res.vd=Math.max(-K.f(0,1).k2-dot(W[1],W[1]),0);res.c=-dot(W[0],W[1])}
+  return res}
+function drawSamples(n){const {K,M}=C,hO=new Float64Array(G);for(let k=0;k<G;k++)hO[k]=K.f(k*DX,0).h;
+  const A=new Float64Array(G*G);
+  for(let i=0;i<G;i++)for(let j=0;j<=i;j++){let v=hO[i-j];for(let k=0;k<M;k++)v-=C.V[i*M+k]*C.V[j*M+k];A[i*G+j]=A[j*G+i]=v}
+  const L=cholJ(A,G,1e-7*K.s2);if(!L)return;S.samples=[];
+  for(let s=0;s<n;s++){const z=Array.from({length:G},randn),y=new Float64Array(G);
+    for(let i=0;i<G;i++){let v=C.mean[i];for(let k=0;k<=i;k++)v+=L[i*G+k]*z[k];y[i]=v}S.samples.push(y)}}
+function evaluate(){if(S.obs.length>=MAXN)return;const x=S.cx,P=post(x),sn2=C.K.sn2,wd=S.wantD&&C.K.diff;
+  const z1=randn(),z2=randn(),o={x,hasD:wd};
+  if(wd){const a=P.v+sn2,b=P.c,d=P.vd+sn2,l11=Math.sqrt(a),l21=l11>0?b/l11:0,l22=Math.sqrt(Math.max(d-l21*l21,0));o.y=P.m+l11*z1;o.dy=P.md+l21*z1+l22*z2}
+  else{o.y=P.m+Math.sqrt(P.v+sn2)*z1;o.dy=0}
+  S.obs.push(o);S.samples=[];rebuild();ui();draw()}
+
+/* ---------- controls ---------- */
+function buildP(el,defs,store,cb){el.innerHTML=defs.map(([k,lab,mn,mx,st])=>`<div class="prm"><label for="p_${el.id}_${k}">${lab}<output id="o_${el.id}_${k}"></output></label><input type="range" id="p_${el.id}_${k}" min="${mn}" max="${mx}" step="${st}" value="${store[k]}"></div>`).join('');
+  defs.forEach(([k])=>{const i=$(`p_${el.id}_${k}`),o=$(`o_${el.id}_${k}`);o.textContent=(+store[k]).toFixed(2);i.oninput=()=>{store[k]=+i.value;o.textContent=(+i.value).toFixed(2);cb()}})}
+let raf=0;const changed=()=>{S.samples=[];formulas();if(!raf)raf=requestAnimationFrame(()=>{raf=0;rebuild();ui();draw()})};
+function formulas(){$('meanF').innerHTML=MEANS[S.fam].t(S.MP[S.fam]);$('kernF').innerHTML=KERNS[S.kt].t(S.KP[S.kt])+'<br>y = f(x) + ε, ε ~ N(0, σ<sub>n</sub>²)'}
+function setMean(){buildP($('meanP'),MEANS[S.fam].p,S.MP[S.fam],changed);changed()}
+function setKern(){buildP($('kernP'),KERNS[S.kt].p.map(n=>KDEF[n]),S.KP[S.kt],changed);changed()}
+$('meanSel').onchange=e=>{S.fam=e.target.value;setMean()};
+$('kernSel').onchange=e=>{S.kt=e.target.value;setKern()};
+$('pSl').oninput=e=>{S.p=e.target.value/100;$('pOut').textContent=e.target.value+'%';$('lgBand').textContent=e.target.value+'% credible interval';draw()};
+$('lockY').onchange=e=>{S.lock=e.target.checked;draw()};
+$('drawS').onclick=()=>{const n=Math.max(1,Math.min(10,Math.round(+$('nS').value||1)));$('nS').value=n;drawSamples(n);draw()};
+$('clrS').onclick=()=>{S.samples=[];draw()};
+$('clrAll').onclick=()=>{S.obs=[];S.sel=-1;S.samples=[];rebuild();ui();draw()};
+$('evalBtn').onclick=()=>setEval(!S.evalMode);
+function setEval(on){S.evalMode=on;$('evalBtn').setAttribute('aria-pressed',on);$('evalBtn').textContent=on?'Stop evaluating':'Evaluate';$('evalPanel').classList.toggle('on',on);ui();draw()}
+$('xSl').oninput=e=>{S.cx=+e.target.value;ui();draw()};
+$('wantD').onchange=e=>{S.wantD=e.target.checked;ui();draw()};
+$('doEval').onclick=evaluate;
+$('menuDel').onclick=()=>{const i=+$('menu').dataset.i;S.obs.splice(i,1);S.sel=-1;S.samples=[];hideMenu();rebuild();ui();draw()};
+const hideMenu=()=>{$('menu').style.display='none'};
+document.addEventListener('pointerdown',e=>{if(!$('menu').contains(e.target))hideMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){hideMenu();if(S.sel>=0){S.sel=-1;draw()}else if(S.evalMode)setEval(false)}
+  if((e.key==='Delete'||e.key==='Backspace')&&S.sel>=0&&e.target.tagName!=='INPUT'){S.obs.splice(S.sel,1);S.sel=-1;S.samples=[];rebuild();ui();draw()}});
+function ui(){const n=S.obs.length,full=n>=MAXN,K=C.K;
+  $('count').textContent=`${n} / ${MAXN} evaluations`;$('doEval').disabled=full;$('clrAll').disabled=!n;
+  $('wantD').disabled=!K.diff;if(!K.diff)$('wantD').checked=false;
+  $('kernNote').textContent=K.diff?'':`Sample paths are not differentiable (ν ${S.kt==='exp'?'= ½':'≤ 1'}), so f′ cannot be observed; existing f′ observations are ignored.`;
+  $('xSl').value=S.cx;$('xOut').textContent=fx(S.cx);
+  $('doEval').textContent=full?'Limit of 50 reached':`Evaluate f${S.wantD&&K.diff?' and f′':''} at x = ${fx(S.cx)}`;
+  const r=$('readout');
+  if(S.evalMode){const P=post(S.cx),q=zq()*Math.sqrt(P.v),pp=Math.round(S.p*100);
+    r.innerHTML=`At x = <b>${fx(S.cx)}</b>: E[f] = <b>${fx(P.m)}</b>, ${pp}% interval [${fx(P.m-q)}, ${fx(P.m+q)}]`+(S.wantD&&K.diff?` · E[f′] = <b>${fx(P.md)}</b> ± ${fx(zq()*Math.sqrt(P.vd))}`:'')}
+  else r.textContent=n?'':'No evaluations yet: press Evaluate to start observing f.'}
+
+/* ---------- plot ---------- */
+const cv=$('cv'),fig=$('fig'),ctx=cv.getContext('2d');let W=0,H=0;const R={l:48,t:14,r:14,b:34};
+new ResizeObserver(()=>{const dpr=devicePixelRatio||1;W=fig.clientWidth;H=fig.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);draw()}).observe(fig);
+const pw=()=>W-R.l-R.r,ph=()=>H-R.t-R.b;
+const px=x=>R.l+(x-X0)/(X1-X0)*pw(),py=y=>R.t+(S.yr[1]-y)/(S.yr[1]-S.yr[0])*ph();
+const ix=p=>X0+(p-R.l)/pw()*(X1-X0),iy=p=>S.yr[1]-(p-R.t)/ph()*(S.yr[1]-S.yr[0]);
+function nice(span,n){const s=span/n,m=10**Math.floor(Math.log10(s)),f=s/m;return(f<1.5?1:f<3?2:f<7?5:10)*m}
+function autoY(){if((S.lock&&S.yrSet)||S.drag)return;S.yrSet=true;const q=zq();let lo=Infinity,hi=-Infinity;
+  for(let g=0;g<G;g++){lo=Math.min(lo,C.mean[g]-q*C.sd[g]);hi=Math.max(hi,C.mean[g]+q*C.sd[g])}
+  for(const o of S.obs){lo=Math.min(lo,o.y);hi=Math.max(hi,o.y)}
+  for(const s of S.samples)for(const v of s){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+  if(!(hi-lo>1e-6)){lo-=1;hi+=1}const pad=(hi-lo)*.08,st=nice(hi-lo,6);let a=Math.floor((lo-pad)/st)*st,b=Math.ceil((hi+pad)/st)*st;
+  if(S.keep){a=Math.min(a,S.yr[0]);b=Math.max(b,S.yr[1])}S.yr=[a,b]}
+const col=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function draw(){if(!W||!C.mean)return;autoY();const c={ink:col('--ink'),mu:col('--muted'),rule:col('--rule'),teal:col('--teal'),band:col('--band'),smp:col('--sample'),acc:col('--accent'),pt:col('--pt'),ring:col('--ring')};
+  ctx.clearRect(0,0,W,H);ctx.font='12px Inter,system-ui,sans-serif';ctx.lineJoin='round';ctx.lineCap='round';
+  const ys=nice(S.yr[1]-S.yr[0],6);ctx.lineWidth=1;
+  ctx.fillStyle=c.mu;ctx.textAlign='right';ctx.textBaseline='middle';
+  for(let y=Math.ceil(S.yr[0]/ys)*ys;y<=S.yr[1]+1e-9;y+=ys){const p=Math.round(py(y))+.5;ctx.strokeStyle=c.rule;ctx.beginPath();ctx.moveTo(R.l,p);ctx.lineTo(W-R.r,p);ctx.stroke();ctx.fillText(String(+y.toFixed(3)).replace('-','−'),R.l-7,p)}
+  ctx.textAlign='center';ctx.textBaseline='top';
+  for(let x=X0;x<=X1;x++){const p=Math.round(px(x))+.5;if(W<520&&x%2)continue;ctx.fillText(x<0?'−'+(-x):x,p,H-R.b+8);ctx.strokeStyle=c.rule;ctx.beginPath();ctx.moveTo(p,H-R.b);ctx.lineTo(p,H-R.b+4);ctx.stroke()}
+  ctx.save();ctx.beginPath();ctx.rect(R.l,R.t,pw(),ph());ctx.clip();
+  const q=zq();ctx.fillStyle=c.band;ctx.beginPath();
+  for(let g=0;g<G;g++)ctx.lineTo(px(XS[g]),py(C.mean[g]+q*C.sd[g]));for(let g=G-1;g>=0;g--)ctx.lineTo(px(XS[g]),py(C.mean[g]-q*C.sd[g]));ctx.fill();
+  const line=(a,clr,w,dash)=>{ctx.strokeStyle=clr;ctx.lineWidth=w;ctx.setLineDash(dash||[]);ctx.beginPath();for(let g=0;g<G;g++)ctx.lineTo(px(XS[g]),py(a[g]));ctx.stroke();ctx.setLineDash([])};
+  for(const s of S.samples)line(s,c.smp,1.3);
+  line(C.mean,c.teal,2.5);
+  if(S.evalMode&&!S.drag){const P=post(S.cx),X=px(S.cx),e=q*Math.sqrt(P.v);
+    ctx.strokeStyle=c.acc;ctx.lineWidth=1.2;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(X,R.t);ctx.lineTo(X,H-R.b);ctx.stroke();ctx.setLineDash([]);
+    if(S.wantD&&C.K.diff){ctx.setLineDash([5,3]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(S.cx-TW),py(P.m-TW*P.md));ctx.lineTo(px(S.cx+TW),py(P.m+TW*P.md));ctx.stroke();ctx.setLineDash([])}
+    ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(X,py(P.m-e));ctx.lineTo(X,py(P.m+e));for(const y of[P.m-e,P.m+e]){ctx.moveTo(X-7,py(y));ctx.lineTo(X+7,py(y))}ctx.stroke();
+    dot(X,py(P.m),5.5,c.acc,c.ring)}
+  S.obs.forEach((o,i)=>{if(!o.hasD)return;const ok=C.K.diff,[a,b]=tanEnds(o);ctx.strokeStyle=c.pt;ctx.globalAlpha=ok?1:.35;ctx.lineWidth=2;ctx.setLineDash(ok?[]:[3,3]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1});
+  S.obs.forEach((o,i)=>{const sel=i===S.sel;if(sel||i===S.hover){ctx.fillStyle=c.band;ctx.beginPath();ctx.arc(px(o.x),py(o.y),12,0,7);ctx.fill()}dot(px(o.x),py(o.y),5,sel?c.acc:c.pt,c.ring)});
+  if(S.sel>=0&&S.obs[S.sel].hasD&&C.K.diff)for(const e of tanEnds(S.obs[S.sel])){ctx.fillStyle=c.ring;ctx.strokeStyle=c.acc;ctx.lineWidth=2;ctx.beginPath();ctx.rect(e[0]-5,e[1]-5,10,10);ctx.fill();ctx.stroke()}
+  ctx.restore();ctx.strokeStyle=c.mu;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(R.l,H-R.b+.5);ctx.lineTo(W-R.r,H-R.b+.5);ctx.stroke()}
+function dot(x,y,r,f,ring){ctx.fillStyle=f;ctx.strokeStyle=ring;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.stroke()}
+const tanEnds=o=>[[px(o.x-TW),py(o.y-TW*o.dy)],[px(o.x+TW),py(o.y+TW*o.dy)]];
+
+/* ---------- pointer ---------- */
+const pos=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+const inPlot=(x,y)=>x>=R.l&&x<=W-R.r&&y>=R.t&&y<=H-R.b;
+function hit(x,y){if(S.sel>=0&&S.obs[S.sel]&&S.obs[S.sel].hasD&&C.K.diff){const E=tanEnds(S.obs[S.sel]);for(let s=0;s<2;s++)if(Math.hypot(E[s][0]-x,E[s][1]-y)<11)return{k:'h',i:S.sel,s:s?1:-1}}
+  let best=-1,bd=11;S.obs.forEach((o,i)=>{const d=Math.hypot(px(o.x)-x,py(o.y)-y);if(d<bd){bd=d;best=i}});return best>=0?{k:'p',i:best}:null}
+function showTip(i){const o=S.obs[i],t=$('tip');
+  t.innerHTML=`x = ${fx(o.x)}<br>f(x) = ${fx(o.y)}`+(o.hasD?`<br>f′(x) = ${fx(o.dy)}${C.K.diff?'':' (ignored)'}`:'');
+  t.style.display='block';const X=px(o.x),Y=py(o.y),tw=t.offsetWidth;t.style.left=Math.min(Math.max(X+14,4),W-tw-4)+'px';t.style.top=Math.max(Y-t.offsetHeight-12,4)+'px'}
+const hideTip=()=>{$('tip').style.display='none'};
+cv.addEventListener('pointermove',e=>{const[x,y]=pos(e);
+  if(S.drag){const o=S.obs[S.drag.i],v=iy(y);if(S.drag.k==='p')o.y=v;else o.dy=(v-o.y)/(S.drag.s*TW);S.drag.moved=true;S.samples=[];refit();showTip(S.drag.i);draw();return}
+  const h=hit(x,y);const hv=h&&h.k==='p'?h.i:-1;cv.style.cursor=h?(h.k==='h'?'ns-resize':'grab'):S.evalMode&&inPlot(x,y)?'crosshair':'default';
+  if(hv!==S.hover){S.hover=hv;if(hv>=0)showTip(hv);else hideTip();draw()}
+  if(!h&&S.evalMode&&inPlot(x,y)){S.cx=Math.round(Math.min(X1,Math.max(X0,ix(x)))*100)/100;ui();draw()}});
+cv.addEventListener('pointerleave',()=>{if(!S.drag){S.hover=-1;hideTip();draw()}});
+cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;const[x,y]=pos(e),h=hit(x,y);hideMenu();
+  if(h){S.sel=h.i;S.drag={...h,moved:false};cv.setPointerCapture(e.pointerId);cv.style.cursor=h.k==='h'?'ns-resize':'grabbing';draw();return}
+  if(S.evalMode&&inPlot(x,y)){S.cx=Math.round(Math.min(X1,Math.max(X0,ix(x)))*100)/100;evaluate();return}
+  if(S.sel>=0){S.sel=-1;draw()}});
+cv.addEventListener('pointerup',()=>{if(S.drag){const m=S.drag.moved;S.drag=null;if(m){S.samples=[];refit();ui();S.keep=true}draw()}});
+cv.addEventListener('contextmenu',e=>{const[x,y]=pos(e),h=hit(x,y);if(!h)return;e.preventDefault();hideTip();
+  const m=$('menu'),o=S.obs[h.i];m.dataset.i=h.i;$('menuH').textContent=`x = ${fx(o.x)}, f(x) = ${fx(o.y)}`;m.style.display='block';
+  m.style.left=Math.min(x+6,W-m.offsetWidth-4)+'px';m.style.top=Math.min(y+6,H-m.offsetHeight-4)+'px'});
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+$('meanSel').value=S.fam;$('kernSel').value=S.kt;
+buildP($('meanP'),MEANS[S.fam].p,S.MP[S.fam],changed);buildP($('kernP'),KERNS[S.kt].p.map(n=>KDEF[n]),S.KP[S.kt],changed);
+formulas();rebuild();drawSamples(3);ui();draw();
+}
+</script>
+</body>
+</html>
